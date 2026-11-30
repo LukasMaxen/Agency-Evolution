@@ -569,7 +569,10 @@ Return JSON only, no fences: {"unsupported_claims": ["exact short quote from the
     const raw = String(data.content?.[0]?.text ?? "").replace(/```json|```/g, "").trim();
     const json = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
     return {
-      unsupported_claims: Array.isArray(json.unsupported_claims) ? json.unsupported_claims.map(String).filter(Boolean) : [],
+      // Drop greeting lines and links that are on file (the model sometimes lists them).
+      unsupported_claims: (Array.isArray(json.unsupported_claims) ? json.unsupported_claims.map(String).filter(Boolean) : [])
+        .filter((c: string) => !/^\s*(hi|hello|hey|dear)\b[^.!?]{0,30}$/i.test(c))
+        .filter((c: string) => { const u = c.match(/https?:\/\/\S+/); return !(u && opts.clientFile.includes(u[0].replace(/[.,)]+$/, "")) && c.trim() === u[0]); }),
       unanswerable_question: typeof json.unanswerable_question === "string" ? json.unanswerable_question.trim() : "",
     };
   } catch (err: any) {
