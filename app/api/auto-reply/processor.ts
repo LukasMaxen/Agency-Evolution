@@ -125,6 +125,21 @@ function splitQuotedReply(text: string): { newText: string; quotedChain: string 
 }
 
 /**
+ * First name WE greeted this lead with in our own earlier emails ("Hi Ben,").
+ * 2026-11-30: Ben Crockett replied from admin@newmanwood.com whose display name is the
+ * company ("Newman Wood"), so lead_name held no first name and the AI sent a bare "Hi,".
+ * Our own sends had already called him Ben, so that name is the reliable fallback.
+ */
+function nameWeGreetedInThread(sources: (string | null | undefined)[]): string | null {
+  const re = /(?:^|\n)[ \t>]*(?:[Hh]i|[Hh]ello|[Hh]ey|[Dd]ear)[ \t]+([A-Z][a-zA-Z'-]{1,20})[ \t]*,/;
+  for (const s of sources) {
+    const m = (s ?? "").match(re);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/**
  * Resolves which client-file / extras slug a reply should draft from. Normally this is
  * just the workspace slug (or its CLIENT_FILE_ALIASES entry), but acceler8rs is split by
  * campaign: its buy-side "Pathfinder" acquisition campaign keeps the acceler8rs playbook,
@@ -781,6 +796,9 @@ function hasSchedulingTrigger(message: string): boolean {
   if (alreadyBooked) return false;
   return (
     /let'?s (chat|talk|jump on a call|hop on a call|get on a call)/.test(m) ||
+    // "let's have a chat/call", "let's set up a call", "when works for you?" (Kerry Tibor, ACT 2026-11-30)
+    /let'?s (have|set up|schedule|book|do|grab) (a |an )?(quick |short )?(chat|call|talk|conversation|meeting|time)/.test(m) ||
+    /when (works|is good|suits) (for )?you/.test(m) ||
     /when (are you|r u|would you be) (available|free)/.test(m) ||
     /what'?s your availability/.test(m) ||
     /(can|could) we (set up|schedule|book|get on|jump on|hop on) a (call|chat|time)/.test(m) ||
@@ -1469,6 +1487,11 @@ async function processAutoReplyImpl(replyId: string, workspaceSlug: string): Pro
       ? "No separate thread records for this lead. The chain quoted inside their reply is reproduced above under PREVIOUS EMAIL(S) WE SENT — treat that as what has already been said."
       : "No prior messages.";
 
+  const greetedName = nameWeGreetedInThread([
+    ...ebThread.messages.filter((m) => m.dir !== "inbound").map((m) => m.body),
+    quotedChain,
+  ]);
+
   // EB's Sent folder first, then the chain quoted in the lead's reply.
   const coldEmailBody = ebThread.coldEmailBody ?? (quotedChain ? quotedChain.slice(0, 2000) : null);
 
@@ -1582,7 +1605,8 @@ If no LEAD COMPANY CONTEXT block appears (because the site was unreachable), fal
   // ("let's chat", "when are you free?") gets the booking link and auto-sends. Only a
   // lead naming a specific day/date/time, sharing their own booking link, asking to be
   // phoned on a number, or something we can't answer goes to #manual-replies.
-  const LINK_FIRST_BOOKING_WORKSPACES = new Set(["act-capital"]);
+  // ACT Capital removed 2026-11-30 (Kasper): "happy to chat" style replies go back to #manual-replies.
+  const LINK_FIRST_BOOKING_WORKSPACES = new Set<string>([]);
   const isLinkFirstBooking = isFullyAutomated && LINK_FIRST_BOOKING_WORKSPACES.has(workspaceSlug);
   const linkFirstBookingBlock = `## LINK-FIRST BOOKING RULE (this client only, overrides the CALENDLY AND AVAILABILITY section below)
 
@@ -1995,7 +2019,7 @@ ${threadHistory}
 
 INBOUND REPLY TO RESPOND TO:
 From: ${reply.lead_name} <${reply.lead_email}>
-Company: ${reply.lead_company ?? "unknown"} | Title: ${reply.lead_title ?? "unknown"}
+${greetedName ? `GREETING NAME: our earlier emails in this thread addressed this lead as "${greetedName}". Greet them as "Hi ${greetedName}," unless they signed this reply with a different first name. Never send a bare "Hi," with no name.\n` : ""}Company: ${reply.lead_company ?? "unknown"} | Title: ${reply.lead_title ?? "unknown"}
 Campaign: ${reply.campaign ?? "unknown"}
 Subject: ${reply.subject ?? ""}
 ${quotedChain ? `
@@ -2310,6 +2334,21 @@ ${messageText.slice(0, 8000)}`;
         result.reply_body = result.reply_body.replace(greetRe, `$1${recipFirst}`);
         console.log(`[auto-reply] Greeting backstop: rewrote "${leadFirst}" -> "${recipFirst}" for ${replyId} (recipient override to ${result.recipient_email})`);
       }
+    }
+  }
+
+  // Nameless greeting backstop (2026-11-30, Newman Wood "Hi,"): if the draft opens with a
+  // bare "Hi," and we know the name we used in our own emails, and the reply is going to
+  // the same lead (no recipient override), put the name back.
+  if (
+    result.reply_body &&
+    greetedName &&
+    (!result.recipient_email || result.recipient_email.toLowerCase() === (reply.lead_email ?? "").toLowerCase())
+  ) {
+    const bareGreet = /^(\s*(?:hi|hello|hey|dear))\s*,/i;
+    if (bareGreet.test(result.reply_body)) {
+      result.reply_body = result.reply_body.replace(bareGreet, `$1 ${greetedName},`);
+      console.log(`[auto-reply] Nameless-greeting backstop: added "${greetedName}" for ${replyId} (${workspaceSlug})`);
     }
   }
 
