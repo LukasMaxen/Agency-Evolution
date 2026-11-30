@@ -24,6 +24,7 @@ import { sanitizeJsonControlChars } from "@/lib/utils";
 import { containsBannedCaseStudy } from "@/lib/banned-case-studies";
 import { containsUnconfirmedFeeClaim, asksAboutOurFees, feeQuestionsToManual } from "@/lib/fee-claim-guard";
 import { leadSuspectsAutomation, draftClaimsHumanAuthorship } from "@/lib/ai-suspicion-guard";
+import { leadAsksAboutBuyerInterest, draftAssertsBuyerInterest } from "@/lib/buyer-claim-guard";
 import { weSpokeLast, alreadySentBody, answeredLocallySince } from "@/lib/reply-send-guard";
 import { trackInterestedLead } from "@/lib/airtable-cold-leads";
 import { applyCampaignSignoff, isCheapAssistAEOutreach } from "@/lib/campaign-signoff";
@@ -2401,6 +2402,22 @@ ${messageText.slice(0, 8000)}`;
         : "Lead asked or suspects whether our reply was automated/AI. A human must answer, never the AI.";
       result.reply_body = undefined;
       console.warn(`[auto-reply] AI-suspicion backstop fired for ${replyId} (${workspaceSlug} / ${reply.lead_name})`);
+    }
+  }
+
+  // ── Unverifiable buyer-interest backstop (every client) ──────────────────────
+  // 2026-11-30: "Are any buyers currently interested in American Contractors?" got an
+  // auto-sent "Yes, we have buyers ... actively looking". The AI cannot know that. Lead
+  // asking it, or a draft asserting it, always goes to a human. See lib/buyer-claim-guard.ts.
+  if (result.action !== "manual" && result.reply_body) {
+    const buyerClaim = draftAssertsBuyerInterest(result.reply_body);
+    if (leadAsksAboutBuyerInterest(leadNewText) || buyerClaim) {
+      result.action = "manual";
+      result.manual_reason = buyerClaim
+        ? `Draft claimed buyer interest that nobody confirmed ("${buyerClaim}"). Blocked. A human must answer.`
+        : "Lead asked whether buyers are interested in their company/space. Only a human knows that, the AI must not guess.";
+      result.reply_body = undefined;
+      console.warn(`[auto-reply] Buyer-claim backstop fired for ${replyId} (${workspaceSlug} / ${reply.lead_name})`);
     }
   }
 
