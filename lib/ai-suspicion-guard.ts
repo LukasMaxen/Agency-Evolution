@@ -18,6 +18,7 @@ export function leadSuspectsAutomation(leadText: string): boolean {
     /\b(response|reply|email|message|this)\b[^.?!\n]{0,40}\b(ai|a\.i\.|bot|automated|auto-?generated|preset|canned)\b/.test(t) ||
     /\b(are|is) (you|this|that) (a |an )?(real|human|person|bot|ai|automated|robot)\b/.test(t) ||
     /\b(real person|actual person|actual human|a human)\b[^.?!\n]{0,30}\?/.test(t) ||
+    /\b(written|generated|drafted|sent) by (an? )?(ai|a\.i\.|chat ?gpt|gpt|bot|robot|claude)\b/.test(t) ||
     /\bshow me the trick\b/.test(t)
   );
 }
