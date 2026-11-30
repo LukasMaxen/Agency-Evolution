@@ -23,6 +23,7 @@ import { getLeadCompanyContext, resolveLeadDomain } from "@/lib/fetch-lead-websi
 import { sanitizeJsonControlChars } from "@/lib/utils";
 import { containsBannedCaseStudy } from "@/lib/banned-case-studies";
 import { containsUnconfirmedFeeClaim, asksAboutOurFees, feeQuestionsToManual } from "@/lib/fee-claim-guard";
+import { leadSuspectsAutomation, draftClaimsHumanAuthorship } from "@/lib/ai-suspicion-guard";
 import { weSpokeLast, alreadySentBody, answeredLocallySince } from "@/lib/reply-send-guard";
 import { trackInterestedLead } from "@/lib/airtable-cold-leads";
 import { applyCampaignSignoff, isCheapAssistAEOutreach } from "@/lib/campaign-signoff";
@@ -2346,6 +2347,22 @@ ${messageText.slice(0, 8000)}`;
     result.manual_reason = "Lead asked about our fees/retainer/commission. This client's fee terms must be answered by a human.";
     result.reply_body = undefined;
     console.log(`[auto-reply] Fee-question backstop fired for ${replyId} (${workspaceSlug} / ${reply.lead_name})`);
+  }
+
+  // ── AI / automation suspicion backstop (every client) ────────────────────────
+  // 2026-11-30: ACT lead said "I'm guessing that is a preset auto or AI response" and the
+  // AI auto-sent "it was me". A lead questioning automation always gets a human, and no
+  // draft may ever claim a human wrote it. See lib/ai-suspicion-guard.ts.
+  if (result.action !== "manual" && result.reply_body) {
+    const humanClaim = draftClaimsHumanAuthorship(result.reply_body);
+    if (leadSuspectsAutomation(leadNewText) || humanClaim) {
+      result.action = "manual";
+      result.manual_reason = humanClaim
+        ? `Draft claimed human authorship ("${humanClaim}"). Blocked. A human must answer this one.`
+        : "Lead asked or suspects whether our reply was automated/AI. A human must answer, never the AI.";
+      result.reply_body = undefined;
+      console.warn(`[auto-reply] AI-suspicion backstop fired for ${replyId} (${workspaceSlug} / ${reply.lead_name})`);
+    }
   }
 
   // ── ACT Capital summit link backstop ─────────────────────────────────────────
