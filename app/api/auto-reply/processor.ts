@@ -1938,6 +1938,9 @@ Happy to walk through the details on a call. Feel free to grab a time here: [CAL
 
 {SENDER_EMAIL_SIGNATURE}
 
+## UNCERTAINTY RULE (EVERY CLIENT, overrides everything above, Kasper 2026-11-30)
+If you are unsure of ANY fact you would put in the reply, or the lead asked something REPLY QUICK REFERENCE and the thread do not explicitly answer, you do NOT guess and you do NOT fill the gap with a plausible-sounding claim. Never invent buyers, deals, transactions, numbers, results, clients, timelines, availability or anything about the lead's company or market. Either leave the unknown out of the draft and set needs_review true with a review_reason naming exactly what you are unsure of (a human approves it in #reply-approval), or, if there is nothing honest you can draft at all, set action "manual" with a manual_reason. Sending a guess to a lead is the worst possible outcome, a review card is always acceptable.
+
 ## OUTPUT — JSON ONLY. NO PREAMBLE. NO FENCES.
 
 Fill in questions_to_answer, personal_hook, and pivot_line BEFORE writing reply_body. These commit you to substance before you start writing.
@@ -2553,13 +2556,14 @@ ${messageText.slice(0, 8000)}`;
     if (result.action === "manual") result.manual_reason = `[Version: ${result.variant_label}] ${result.manual_reason ?? ""}`.trim();
   }
 
-  // ── Fact-check pass (fully automated clients) ─────────────────────────────────
+  // ── Fact-check pass (every client) ─────────────────────────────────
   // Kasper 2026-11-30: "I still want it automated, but if it's uncertain shoot it to reply
   // approval instead of lying." A second, independent call lists every factual claim in
   // the draft and checks it against the client file + thread. Any unsupported claim, or a
   // failed check, sends the draft to #reply-approval instead of auto-sending.
   const HARD_CLOSE_INTENTS = new Set(["unsubscribe","hard_no","wrong_target","hostile","not_interested"]);
-  if (isFullyAutomated && result.action === "auto_send" && result.reply_body && !result.needs_review && !HARD_CLOSE_INTENTS.has(result.intent)) {
+  // Runs for EVERY client (Kasper 2026-11-30: "this goes for ALL clients").
+  if (result.action === "auto_send" && result.reply_body && !result.needs_review && !HARD_CLOSE_INTENTS.has(result.intent)) {
     const fc = await callClaudeFactCheck({
       clientFile: clientFileRaw,
       priorEmails: [coldEmailBody ?? "", threadHistory].filter(Boolean).join("\n\n"),
