@@ -38,6 +38,7 @@ reply_rules:
 
 never:
 - Never name the buyer before a call
+- Never claim buyers are interested in / looking at the lead's company or sector (unverified, coded backstop lib/buyer-claim-guard.ts). Lead asks "are any buyers interested?" = manual, no draft.
 - Never give valuation estimate in writing
 - Never say or imply ACT works success-fee only, has no upfront cost, has no retainer, or only gets paid at closing. All false. ACT charges a monthly service fee.
 - Never name specific company being sold until NDA signed
@@ -45,7 +46,7 @@ never:
 - Never direct a lead to navigate to a webpage to find the teaser themselves — if the teaser hasn't been sent yet and they're asking for details, embed the link directly in the reply
 
 fu_context: |
-  Jeff Zanardi runs ACT Capital Advisors — a Sacramento-based sell-side M&A firm representing owners ready to exit in the $5M-$50M revenue range. For sell-side advisory leads (business owners), the angle is: a qualified buyer has expressed interest in their type of business, and a 45-minute call is the next step to explore fit. For mandate campaigns (PE/investor leads), the angle is: a profitable, well-run company in their target sector is available — teaser has the details.
+  Jeff Zanardi runs ACT Capital Advisors — a Sacramento-based sell-side M&A firm representing owners ready to exit in the $5M-$50M revenue range. For sell-side advisory leads (business owners), the angle is: a 45-minute call to explore whether a sale or partial buyout makes sense. NEVER state or imply that a buyer is interested in, or actively looking at, the lead's company or space. We do not know that. If the lead asks whether buyers are interested, route to manual, a human answers (Kasper, 2026-11-30, Tony Giordano incident). For mandate campaigns (PE/investor leads), the angle is: a profitable, well-run company in their target sector is available — teaser has the details.
   Re-engagement angles: ACT has a strong track record closing deals in the $5M-$50M range. Jeff's follow-ups work best when they reference the specific sector (tequila, construction, excavation) rather than generic M&A language. The deal window is real — processes close on timelines. Reference that the process is actively moving and the opportunity to engage is time-limited without using pressure language.
   Proof: Follow-up campaigns achieve 30.77% interested rate — significantly higher than cold outreach. Tequila mandate: 60% interested among PE/FO leads.
 
