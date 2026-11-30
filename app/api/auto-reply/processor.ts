@@ -47,6 +47,9 @@ interface AutoReplyResult {
   recipient_name?: string;
   cc_emails?: string[];
   variant_label?: string;
+  /** Draft exists but must be approved by a human in #reply-approval before sending (uncertain / unverified claims). */
+  needs_review?: boolean;
+  review_reason?: string;
 }
 
 // ─── Client file aliases ───────────────────────────────────────────────────────
@@ -520,6 +523,60 @@ async function fetchThreadGuards(
     return out;
   } catch {
     return out;
+  }
+}
+
+// ─── Fact-check pass ───────────────────────────────────────────────────────────
+
+/**
+ * Independent check that every factual claim in a draft is backed by the client file or
+ * the thread. Returns null on any failure (caller treats that as "needs review").
+ * Added 2026-11-30 after ACT auto-sent invented buyer interest and a fake deal detail.
+ */
+async function callClaudeFactCheck(opts: {
+  clientFile: string; priorEmails: string; leadMessage: string; draft: string;
+}): Promise<{ unsupported_claims: string[]; unanswerable_question: string } | null> {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) return null;
+  if (!checkRateLimit("claude-sonnet", 30)) return null;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 60_000);
+  const system = `You are a strict fact-checker for outbound sales emails. You get SOURCE MATERIAL (the client's file and the emails already exchanged), the lead's latest message, and a DRAFT reply. Your only job: find anything in the DRAFT that is not explicitly backed by the SOURCE MATERIAL.
+
+Check every factual statement in the draft: about the sender's firm, its clients, deals, transactions, buyers, investors, numbers, results, locations, timelines, people, availability, pricing, or about the lead's company or market.
+
+A claim is UNSUPPORTED when:
+- it is not stated in the source material, or
+- it takes a generic capability from the source ("we have a network of buyers") and applies it specifically to THIS lead ("buyers are actively looking at companies in your space", "a buyer is interested in you", "we closed a deal like yours"), unless the source states that specific thing for this lead's company or sector, or
+- it answers "yes"/"no" to a direct factual question from the lead that the source does not explicitly answer, or
+- it adds details (sector, size, region, count, timing) to a deal or buyer beyond what the source says.
+
+NOT claims: the greeting, the call invitation, the booking link, polite phrasing, opinions clearly framed as an offer to discuss ("happy to walk you through it on a call"), and restating exactly what our previous emails already said.
+
+Also set unanswerable_question if the lead asked a factual question that the source material does not answer (empty string otherwise).
+
+Return JSON only, no fences: {"unsupported_claims": ["exact short quote from the draft", ...], "unanswerable_question": ""}`;
+  const user = `SOURCE MATERIAL, CLIENT FILE:\n${opts.clientFile.slice(0, 30000)}\n\nSOURCE MATERIAL, EMAILS ALREADY EXCHANGED:\n${opts.priorEmails.slice(0, 8000) || "(none)"}\n\nLEAD'S LATEST MESSAGE:\n${opts.leadMessage.slice(0, 3000)}\n\nDRAFT REPLY TO CHECK:\n${opts.draft}`;
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 800, system, messages: [{ role: "user", content: user }] }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) { console.error("[auto-reply] Fact-check API error:", res.status); return null; }
+    const data = await res.json();
+    const raw = String(data.content?.[0]?.text ?? "").replace(/```json|```/g, "").trim();
+    const json = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+    return {
+      unsupported_claims: Array.isArray(json.unsupported_claims) ? json.unsupported_claims.map(String).filter(Boolean) : [],
+      unanswerable_question: typeof json.unanswerable_question === "string" ? json.unanswerable_question.trim() : "",
+    };
+  } catch (err: any) {
+    console.error("[auto-reply] Fact-check failed:", err?.message);
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -1182,6 +1239,9 @@ async function postApprovalCard(opts: {
   if (result.manual_reason) {
     blocks.push({ type: "section", text: { type: "mrkdwn", text: `:warning: *Note:* ${result.manual_reason}` } });
   }
+  if (result.needs_review && result.review_reason) {
+    blocks.push({ type: "section", text: { type: "mrkdwn", text: `:mag: *Why this needs review:* ${result.review_reason}` } });
+  }
   if (ebLink) blocks.push({ type: "section", text: { type: "mrkdwn", text: `<${ebLink}|Open in EmailBison>` } });
   blocks.push(approvalFooterBlock());
 
@@ -1625,7 +1685,7 @@ NOT A TRIGGER: the lead says they ALREADY booked or picked a time via our link (
 
 `;
   const manualBookingTriggerBlock = isLinkFirstBooking
-    ? linkFirstBookingBlock + `UNCERTAINTY RULE (fully-automated clients only): if you are ever uncertain, unclear tone, ambiguous ask, unclear which campaign/persona/booking link applies, or the thread is missing information you would need to answer confidently, do NOT guess and do NOT send anything. Set action "manual" with a one-sentence manual_reason explaining what is unclear. Never resolve uncertainty by picking the safest-sounding guess, an actual human reviews it instead.
+    ? linkFirstBookingBlock + `UNCERTAINTY RULE (fully-automated clients only): if you are ever uncertain, unclear tone, ambiguous ask, unclear which campaign/persona/booking link applies, or the thread is missing information you would need to answer confidently, do NOT guess and NEVER state anything you cannot confirm from REPLY QUICK REFERENCE or the thread. Write your best honest draft that leaves out anything you cannot confirm, keep action "auto_send", set needs_review true and review_reason to one sentence naming exactly what you are unsure of. A human approves it in #reply-approval before it sends. Never resolve uncertainty by picking the safest-sounding guess or by inventing a fact (2026-11-30: "Yes, we have buyers actively looking at companies in your space" was invented and sent).
 
 INFORMATION-FIRST GATE RULE (fully-automated clients only): if the lead explicitly conditions any further engagement on receiving specific facts, numbers, or terms in writing first, especially if they preemptively reject a vague or call-deflecting answer, do NOT answer with a call-first close. If the REPLY QUICK REFERENCE or thread genuinely contains the real detail they are asking for, answer it directly. If it does not (never invent a number), set action "manual" with manual_reason naming exactly what information the lead is demanding that we cannot answer from what's on file.
 
@@ -1647,7 +1707,7 @@ When triggered: set action "manual", manual_reason describing the trigger in one
 
 WHAT STILL AUTO-SENDS: a reply is only eligible for auto_send when the lead is NOT expressing scheduling intent, e.g. they are asking for more information, sharing an objection, asking what we do, asking about pricing, agreeing to receive a case study or teaser, forwarding to a colleague, etc. For these, draft the full quality reply per every rule in this prompt (Triple A framework, tone, length cap), and if a scheduling CTA makes sense to close with, use the booking link from REPLY QUICK REFERENCE (Calendly for some clients, iClosed for others — use exactly the link and platform named there, never substitute one for the other). If a LIVE CALENDAR AVAILABILITY block appears below with real slot strings, you may propose those exact two times alongside the booking link as a natural "would either of these work" line, using the strings exactly as given, never inventing or reformatting them. If no LIVE CALENDAR AVAILABILITY block is present, booking link only, no times.
 
-UNCERTAINTY RULE (fully-automated clients only): if you are ever uncertain, unclear tone, ambiguous ask, unclear which campaign/persona/booking link applies, or the thread is missing information you would need to answer confidently, do NOT guess and do NOT send anything. Set action "manual" with a one-sentence manual_reason explaining what is unclear. Never resolve uncertainty by picking the safest-sounding guess, an actual human reviews it instead.
+UNCERTAINTY RULE (fully-automated clients only): if you are ever uncertain, unclear tone, ambiguous ask, unclear which campaign/persona/booking link applies, or the thread is missing information you would need to answer confidently, do NOT guess and NEVER state anything you cannot confirm from REPLY QUICK REFERENCE or the thread. Write your best honest draft that leaves out anything you cannot confirm, keep action "auto_send", set needs_review true and review_reason to one sentence naming exactly what you are unsure of. A human approves it in #reply-approval before it sends. Never resolve uncertainty by picking the safest-sounding guess or by inventing a fact (2026-11-30: "Yes, we have buyers actively looking at companies in your space" was invented and sent).
 
 INFORMATION-FIRST GATE RULE (fully-automated clients only): if the lead explicitly conditions any further engagement, a call, continuing the conversation, replying to us at all, on receiving specific facts, numbers, or terms in writing first, especially if they preemptively reject a vague or call-deflecting answer ("no BS", "no jargon", "don't bother replying if this is just a buzzword", "send it in writing and if it looks decent we'll talk"), do NOT answer with a call-first close, that is exactly the deflection they are testing for and reads as automated. If the REPLY QUICK REFERENCE or thread genuinely contains the real number or detail they are asking for, answer it directly per the Triple A framework, no deflection. If it does not contain a truthful, specific answer to give (never invent a number), set action "manual" with manual_reason naming exactly what specific information the lead is demanding that we cannot answer from what's on file. A human decides what real detail to give, a template close is not an acceptable substitute here.
 
@@ -1891,6 +1951,8 @@ Fill in questions_to_answer, personal_hook, and pivot_line BEFORE writing reply_
   "fu_sequence_type": "full" (interested/needs_info/neutral) | "abbreviated" (soft timing objection: "not right now", "not the right time") | "none" (booked/unsubscribe/hard_no/wrong_target/hostile),
   "reply_body": "full plain text reply. Required when action is auto_send.",
   "manual_reason": "one sentence. Required when action is manual.",
+  "needs_review": false (true if you are unsure of ANY fact in the draft, or the lead asked something REPLY QUICK REFERENCE / the thread does not answer explicitly. The draft then goes to a human for approval instead of sending),
+  "review_reason": "one sentence naming what you are unsure of. Required when needs_review is true.",
   "flag_unsubscribe": false,
   "flag_meeting_booked": false,
   "recipient_email": "only if reply was written by someone other than the lead on record",
@@ -2412,11 +2474,11 @@ ${messageText.slice(0, 8000)}`;
   if (result.action !== "manual" && result.reply_body) {
     const buyerClaim = draftAssertsBuyerInterest(result.reply_body);
     if (leadAsksAboutBuyerInterest(leadNewText) || buyerClaim) {
-      result.action = "manual";
-      result.manual_reason = buyerClaim
-        ? `Draft claimed buyer interest that nobody confirmed ("${buyerClaim}"). Blocked. A human must answer.`
-        : "Lead asked whether buyers are interested in their company/space. Only a human knows that, the AI must not guess.";
-      result.reply_body = undefined;
+      // Kasper 2026-11-30: stay automated, but uncertain = #reply-approval with the draft, never a lie.
+      result.needs_review = true;
+      result.review_reason = buyerClaim
+        ? `Draft claims buyer interest nobody confirmed ("${buyerClaim}"). Fix or remove before sending.`
+        : "Lead asked whether buyers are interested in their company/space. Only a human knows that, check the draft.";
       console.warn(`[auto-reply] Buyer-claim backstop fired for ${replyId} (${workspaceSlug} / ${reply.lead_name})`);
     }
   }
@@ -2491,6 +2553,32 @@ ${messageText.slice(0, 8000)}`;
     if (result.action === "manual") result.manual_reason = `[Version: ${result.variant_label}] ${result.manual_reason ?? ""}`.trim();
   }
 
+  // ── Fact-check pass (fully automated clients) ─────────────────────────────────
+  // Kasper 2026-11-30: "I still want it automated, but if it's uncertain shoot it to reply
+  // approval instead of lying." A second, independent call lists every factual claim in
+  // the draft and checks it against the client file + thread. Any unsupported claim, or a
+  // failed check, sends the draft to #reply-approval instead of auto-sending.
+  const HARD_CLOSE_INTENTS = new Set(["unsubscribe","hard_no","wrong_target","hostile","not_interested"]);
+  if (isFullyAutomated && result.action === "auto_send" && result.reply_body && !result.needs_review && !HARD_CLOSE_INTENTS.has(result.intent)) {
+    const fc = await callClaudeFactCheck({
+      clientFile: clientFileRaw,
+      priorEmails: [coldEmailBody ?? "", threadHistory].filter(Boolean).join("\n\n"),
+      leadMessage: leadNewText,
+      draft: result.reply_body,
+    });
+    if (!fc) {
+      result.needs_review = true;
+      result.review_reason = "Fact-check could not run, review before sending.";
+    } else if (fc.unsupported_claims.length > 0 || fc.unanswerable_question) {
+      result.needs_review = true;
+      result.review_reason = [
+        fc.unsupported_claims.length ? `Unverified claim(s): ${fc.unsupported_claims.map((c) => `"${c}"`).join("; ")}` : "",
+        fc.unanswerable_question ? `Lead asked something the client file does not answer: ${fc.unanswerable_question}` : "",
+      ].filter(Boolean).join(". ");
+    }
+    if (result.needs_review) console.warn(`[auto-reply] Fact-check -> review for ${replyId} (${workspaceSlug}): ${result.review_reason}`);
+  }
+
   // ── Route ─────────────────────────────────────────────────────────────────────
 
   if (result.action === "auto_send" && result.reply_body) {
@@ -2521,7 +2609,9 @@ ${messageText.slice(0, 8000)}`;
     // before drafting a reply_body, so everything that lands here already cleared
     // that check. Hard closes (unsubscribe, not_interested, neutral, etc.) auto-send/close
     // without review for every client, same as before.
-    if (!alwaysAutoSend.has(result.intent) && (!isFullyAutomated || summitLinkAlreadySent)) {
+    // needs_review (uncertain / unverified claim, 2026-11-30) always goes to #reply-approval,
+    // for every client and every intent, including fully automated ones.
+    if (result.needs_review || (!alwaysAutoSend.has(result.intent) && (!isFullyAutomated || summitLinkAlreadySent))) {
       const draftId = `rd-${replyId}-${Date.now()}`;
       const slackTs = await postApprovalCard({ workspaceSlug, reply: replyWithCreds, instanceUrl: workspace.email_bison_instance_url ?? "", result });
 
