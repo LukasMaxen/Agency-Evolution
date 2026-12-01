@@ -747,6 +747,26 @@ function resolveInternalSender(campaign: string | null | undefined, coldEmailBod
 }
 
 /**
+ * Kasper's job-search campaign ("Kasper Outreach.", campaign 782). Kasper is the
+ * candidate pitching himself as an in-house cold email hire, NOT the agency selling a
+ * service. 2026-12-01: Raza (CDD Services) asked about pay/exclusivity and the drafter
+ * pitched "done-for-you, pay per meeting, we work with multiple clients". The reply's
+ * campaign field is often blank, so the cold email copy and subject are checked too.
+ */
+function isKasperJobSearchThread(workspaceSlug: string, campaign: string | null | undefined, subject: string | null | undefined, coldEmailBody: string | null | undefined): boolean {
+  if (workspaceSlug !== "internal-campaigns") return false;
+  if (/^\s*kasper outreach\b/i.test(String(campaign ?? ""))) return true;
+  if (/\b(outbound hire|cold email in-house)\b/i.test(String(subject ?? ""))) return true;
+  const cold = String(coldEmailBody ?? "");
+  return /closing the agency/i.test(cold) || /full[- ]time for one company/i.test(cold) || /brought it in-house/i.test(cold);
+}
+
+/** Lead asks about pay/terms on a job-search thread: only Kasper can answer. */
+function asksAboutJobTerms(text: string): boolean {
+  return /\b(pay|paid|salary|compensation|comp\b|rate|rates|hourly|per hour|equity|benefits|full[- ]time|part[- ]time|contract(?:or)?|start date|when (?:could|can) you start|remote|relocat\w*|on[- ]?site|hours|references?)\b/i.test(text);
+}
+
+/**
  * Internal "Ecom partner" campaigns (3PL | Ecom | US, Bookkeeping | Ecom, Staffing &
  * Recruiting | Ecom, Fractional CFO | Ecom, launched 2026-11-09). Every campaign runs
  * two kinds of first email (Kasper, 2026-11-11):
@@ -2064,7 +2084,10 @@ USE THE HOOK LINE ABOVE, NOT THE CATEGORY OR EXIT SIGNALS LINES. The HOOK line i
   // would be with Kasper Zacho, our CEO". Resolve the sender per thread: campaign name
   // first, then the signature on the cold email we actually sent, then the sender address.
   const internalSender = workspaceSlug === "internal-campaigns" ? resolveInternalSender(reply.campaign, coldEmailBody, reply.sender_email) : null;
-  const internalSenderOverride = internalSender === "kasper"
+  const jobSearchThread = isKasperJobSearchThread(workspaceSlug, reply.campaign, reply.subject, coldEmailBody);
+  const internalSenderOverride = jobSearchThread
+    ? `JOB SEARCH THREAD (Kasper Outreach campaign): Kasper is the CANDIDATE looking for a full-time in-house cold email job, the lead is a potential employer. Follow the KASPER JOB SEARCH block in REPLY QUICK REFERENCE, it overrides every other block. Write in the first person as Kasper the individual. NEVER represent us as a company or a service: no "we", no done-for-you, no pay per meeting, no retainer, no "multiple clients", no booking meetings onto their calendar. Yes, he would work exclusively for them (full time for one company). Any question about pay, salary, rate, terms, start date or location: set action to "manual", never invent an answer.\n\n`
+    : internalSender === "kasper"
     ? `SENDER OVERRIDE (this thread was sent by Kasper Zacho himself, check the cold email signature): Kasper runs Agency Evolution and takes the call himself. Write in the first person as Kasper. NEVER mention Kasper in the third person: no "the call would be with Kasper Zacho", no "our CEO", no "he'll be the one running your campaigns", no hand-off line of any kind. Frame the call in the first person, e.g. "I usually do an informal 30 minute call, just to see whether we're able to help you." This overrides every Kasper-line rule in REPLY QUICK REFERENCE.\n\n`
     : internalSender === "lukas"
     ? `SENDER OVERRIDE (this thread was sent by Lukas Maxen, check the cold email signature): write in the first person as Lukas. The call is with Kasper Zacho, not Lukas, so use the Kasper line from REPLY QUICK REFERENCE when sharing the link. Never write anything that implies Lukas joins the call, such as "we can go through that on a call with Kasper".\n\n`
@@ -2455,6 +2478,21 @@ ${messageText.slice(0, 8000)}`;
     result.manual_reason = "Lead asked about our fees/retainer/commission. This client's fee terms must be answered by a human.";
     result.reply_body = undefined;
     console.log(`[auto-reply] Fee-question backstop fired for ${replyId} (${workspaceSlug} / ${reply.lead_name})`);
+  }
+
+  // ── Kasper job-search backstop ───────────────────────────────────────────────
+  // Pay/terms questions always go to Kasper, and a draft that pitches the agency as a
+  // service (2026-12-01 Raza incident) is blocked whatever the classifier decided.
+  if (jobSearchThread && result.action !== "manual") {
+    const agencyPitch = /\b(done[- ]for[- ]you|pay per (?:qualified )?(?:meeting|lead)|no retainer|retainer|setup fee|multiple clients|we work with|our team|onto your calendar)\b/i.exec(result.reply_body ?? "");
+    if (asksAboutJobTerms(leadNewText) || agencyPitch) {
+      result.action = "manual";
+      result.manual_reason = agencyPitch
+        ? `Job-search thread: draft pitched the agency as a service ("${agencyPitch[0]}"). Kasper is the candidate here, answer by hand.`
+        : "Job-search thread: lead asked about pay/terms. Only Kasper can answer.";
+      result.reply_body = undefined;
+      console.warn(`[auto-reply] Job-search backstop fired for ${replyId} (${workspaceSlug} / ${reply.lead_name})`);
+    }
   }
 
   // ── AI / automation suspicion backstop (every client) ────────────────────────
