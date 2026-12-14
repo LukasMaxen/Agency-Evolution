@@ -4,6 +4,12 @@ Running record of significant actions, decisions, and corrections. Append to the
 
 ---
 
+## 2026-12-14
+
+### ACT Capital: 24 manual follow-ups to interested, unbooked leads (60-day window)
+
+Kasper asked for a concise follow-up plus booking link to every interested ACT lead that got a link but never booked. Read all threads in EmailBison, excluded bookings via Airtable + #act-capital-meetings, sent 24 hand-written follow-ups (logged in `sent_emails` as `follow_up`, ids `fu-manual-%`). Held for a human: Jimmy McCulloch (signed NDA, never got the deal files), Eddie Erdelatz, TK Hamilton, Tony Giordano, Shawn Rowland, Dave Murison (Australia), Roy Jewell (link only sent 2026-12-11).
+
 ## 2026-10-20
 
 ### ACT Capital auto-reply falsely said "no retainers" (fee claim backstop added)
