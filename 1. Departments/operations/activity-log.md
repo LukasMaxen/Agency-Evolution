@@ -4,6 +4,12 @@ Running record of significant actions, decisions, and corrections. Append to the
 
 ---
 
+## 2026-12-29
+
+### ACT Capital: interested replies back to manual
+
+Kasper: all interested ACT leads are answered manually again. Added `MANUAL_INTERESTED_WORKSPACES` (act-capital) in `app/api/auto-reply/processor.ts`: interested / interested_urgent / needs_info replies route to #manual-replies with no AI draft, never auto-send or reply-approval. Neutral and hard closes stay automated. `clients/act-capital.md` quick reference updated.
+
 ## 2026-12-14
 
 ### ACT Capital: 24 manual follow-ups to interested, unbooked leads (60-day window)

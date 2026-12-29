@@ -2624,6 +2624,22 @@ ${messageText.slice(0, 8000)}`;
     if (result.needs_review) console.warn(`[auto-reply] Fact-check -> review for ${replyId} (${workspaceSlug}): ${result.review_reason}`);
   }
 
+  // ── Interested replies are answered by a human (per-client) ──────────────────
+  // Kasper 2026-12-29: ACT Capital goes back to every interested lead being answered
+  // manually. Any interested / interested_urgent / needs_info reply goes to
+  // #manual-replies with no AI draft, never auto-sent and never to #reply-approval.
+  // Hard closes and neutral replies keep the normal automated handling.
+  const MANUAL_INTERESTED_WORKSPACES = new Set(["act-capital"]);
+  const MANUAL_INTERESTED_INTENTS = new Set(["interested", "interested_urgent", "needs_info"]);
+  if (MANUAL_INTERESTED_WORKSPACES.has(workspaceSlug) && MANUAL_INTERESTED_INTENTS.has(result.intent) && result.action !== "do_nothing") {
+    const why = result.action === "manual" && result.manual_reason ? ` ${result.manual_reason}` : "";
+    result.action = "manual";
+    result.needs_review = false;
+    result.reply_body = undefined;
+    result.manual_reason = `Interested lead (${result.intent}). ACT interested replies are answered manually, no AI draft.${why}`;
+    console.log(`[auto-reply] Manual-interested routing for ${replyId} (${workspaceSlug} / ${reply.lead_name})`);
+  }
+
   // ── Route ─────────────────────────────────────────────────────────────────────
 
   if (result.action === "auto_send" && result.reply_body) {

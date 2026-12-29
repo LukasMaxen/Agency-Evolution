@@ -9,8 +9,8 @@ campaign_type: mixed — check campaign name carefully
 sender: Jeff Zanardi, Managing Director, ACT Capital Advisors
 calendly: https://calendly.com/jzanardi-actcapitaladvisors/45-minute-meeting
 always_send_calendly: false
-manual_booking_trigger: link_first (changed 2026-11-11 by Kasper. Fully automated. Any lead open to talking, "let's chat", "when are you free", "send your calendar", or a broad window like "next week", gets a short warm reply with the Calendly link above, auto-sent. Route to manual ONLY when the lead names a specific day, date or time they want to talk, shares their own booking link, asks us to call a phone number, or asks something we cannot answer from this file.)
-fully_automated: true (no #reply-approval step for interested/needs_info, replies send directly once quality-checked)
+manual_booking_trigger: true (changed 2026-12-29 by Kasper. ALL interested leads are answered manually again. Any interested, interested_urgent or needs_info reply goes to #manual-replies with no AI draft, never auto-sent. Enforced in code: MANUAL_INTERESTED_WORKSPACES in processor.ts. Supersedes the 2026-11-11 link-first setting.)
+fully_automated: partial (2026-12-29: interested/needs_info go to #manual-replies for a human. Hard closes and neutral replies are still handled automatically.)
 
 campaign_types_in_this_account:
 - "Sell Side Advisory" / "Northern Cali" / "Contractor Acquisition (Strategic buyer outreach from owners)" = sell_side_advisory. Jeff represents a buyer. Lead is a business owner. Goal: get them on a call. NO teaser. Send Calendly only.
